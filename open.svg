@@ -72,18 +72,23 @@
             tick();
         })).then(worker => new Promise(done => {
             // Ask whether it came up. No answer is not an error.
-            const t = setTimeout(() => done(true), 8000);
-            sw.addEventListener('message', (e) => {
+            const t = setTimeout(() => done({ ok: true }), 8000);
+            const on = (e) => {
                 if (!e.data || e.data.__px !== 'config') return;
                 clearTimeout(t);
-                done(!!e.data.ok);
-            }, { once: true });
-            // The relay Settings picked, if the page sent one along; the
-            // worker keeps the one it already has otherwise.
-            const wisp = new URLSearchParams(location.search).get('wisp');
-            worker.postMessage(wisp ? { __px: 'config', wisp } : { __px: 'config' });
+                sw.removeEventListener('message', on);
+                done(e.data);
+            };
+            sw.addEventListener('message', on);
+            // The transport, relay and CORS proxy Settings picked, if the page
+            // sent them along; the worker keeps what it already has otherwise.
+            const q = new URLSearchParams(location.search);
+            const msg = { __px: 'config' };
+            for (const k of ['wisp', 'transport']) if (q.get(k)) msg[k] = q.get(k);
+            if (q.has('cors')) msg.cors = q.get('cors');
+            worker.postMessage(msg);
         })).then(
-            ok => tell(ok, ok ? '' : 'The worker is running but could not load libcurl.js.'),
+            r => tell(!!r.ok, r.ok ? '' : r.error || 'The worker is running but could not start its transport.'),
             e => tell(false, 'Could not start sw.js: ' + ((e && e.message) || e))
         );
     });
